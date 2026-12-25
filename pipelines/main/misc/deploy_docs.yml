@@ -74,16 +74,13 @@ steps:
           # commit, and pushing from a shallow clone works because the new
           # commit's parent is the remote tip.
           git clone --depth 1 -b gh-pages git@github.com:JuliaLang/docs.julialang.org repo
-          cd repo
 
           echo "--- deploy new docs"
-          # Delete everything except for `.git` (find, not an extglob `!(.git)`
-          # glob, which fails to parse unless `shopt -s extglob` is already
-          # active when the commands block is parsed).
-          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-
-          # Extract new docs build
-          tar -zxf ../julia-htmldocs.tar.gz
+          # The archive only has the folder of the version that was built. The
+          # rest of the site stays as it is on gh-pages now: other builds may
+          # have deployed since this one ran Documenter.
+          python3 .buildkite/utilities/deploy_docs.py update julia-htmldocs.tar.gz repo
+          cd repo
 
           # Build commit message
           echo "build based on $${BUILDKITE_COMMIT}" > ../commit_message
@@ -95,6 +92,10 @@ steps:
           git config --global user.name "Documenter.jl"
           git config --global user.email "documenter@juliadocs.github.io"
           git add .
+          if git diff --cached --quiet; then
+              echo "These docs are deployed already."
+              exit 0
+          fi
           git commit -a -F ../commit_message
 
           git push origin gh-pages:gh-pages

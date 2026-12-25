@@ -58,6 +58,11 @@ steps:
               echo "No $${DOCUMENTER_ARCHIVE} produced (pull-request build); skipping staging."
               exit 0
           fi
+          # The archive is the whole docs site, as it was when Documenter cloned
+          # it. Only stage the folder of the version that was built, so that the
+          # deployment cannot undo what other builds deploy in the meantime.
+          python3 .buildkite/utilities/deploy_docs.py pack \
+              doc/_build/html/en "doc/$${DOCUMENTER_ARCHIVE}" julia-htmldocs.tar.gz
           if [[ "$${BUILDKITE_PIPELINE_SLUG:-}" == "julia-pr" ]]; then
               STAGING_BUCKET="julialang-ephemeral-pr"
           elif [[ "$${BUILDKITE_PIPELINE_SLUG:-}" == julia-buildkite* ]]; then
@@ -82,7 +87,7 @@ steps:
           # pipeline's docs-deploy job can fetch it by exact key (a single
           # public GetObject -- the staging bucket is public-read) rather than
           # listing the bucket, which would need an S3 ListBucket grant.
-          UPLOAD_TO_S3_ACL=none upload_to_s3 "doc/$${DOCUMENTER_ARCHIVE}" \
+          UPLOAD_TO_S3_ACL=none upload_to_s3 julia-htmldocs.tar.gz \
               "$${STAGING_BUCKET}/$${S3_BUCKET_PREFIX:-bin}/$${BUILDKITE_COMMIT?}/$${STAGING_FLAVOR}julia-htmldocs.tar.gz"
         env:
           # Give a fake documenter key to get Documenter to try and deploy for us
