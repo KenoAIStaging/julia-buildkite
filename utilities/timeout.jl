@@ -51,8 +51,10 @@
 #                         at most JL_KILL_TIMEOUT or 3 minutes, whichever is shorter.
 #                         Optional.
 #  - JL_DUMP_COUNT:       How many dumps of the folder are uploaded, oldest first; at most
-#                         this many minus those already there minus one for the wrapped
-#                         process are written.  Defaults to 1, as the coreupload plugin.
+#                         this many minus those of Julia already there minus one for the
+#                         wrapped process are written.  Dumps of other programs, e.g. of a
+#                         `netstat` that crashed, are made the newest, to be uploaded only if
+#                         there is room.  Defaults to 1, as the coreupload plugin.
 #  - JL_DUMP_RESERVE_GIB: Free disk space, in GiB, below which no more dumps are written.
 #                         Defaults to 20.
 #
@@ -60,6 +62,7 @@
 #   - JL_TEST_TIMEOUT=2h30m JL_KILL_TIMEOUT=600s julia timeout.jl cmd...
 
 include(joinpath(@__DIR__, "proc_utils.jl"))
+include(joinpath(@__DIR__, "windows", "descendants.jl")) # is_julia
 
 # Parse a time period such as "2h30m"
 function parse_time_period(period::AbstractString)
@@ -260,11 +263,11 @@ function dump_descendants(timeout)
     token = "timeout-$(getpid())"
     helper = joinpath(@__DIR__, "windows", "dump_descendants.jl")
     try
-        existing = count(name -> endswith(name, ".dmp"), readdir(dump_folder))
+        existing = count(name -> endswith(name, ".dmp") && is_julia(name), readdir(dump_folder))
         budget = max(0, dump_count - 1 - existing)
         cmd = `$(Base.julia_cmd()) --startup-file=no $(helper) $(proc_pid) $(proc_created) $(dump_folder) $(budget) $(dump_reserve_gib) $(token)`
         if budget == 0
-            println(stderr, "\n\nProcess still alive; not dumping its descendants, no upload slot is left for them (the uploader takes $(dump_count) dumps, $(existing) are there, and PID $(proc_pid)'s comes next).  Having them print their task backtraces first, for at most $(timeout)s.")
+            println(stderr, "\n\nProcess still alive; not dumping its descendants, no upload slot is left for them (the uploader takes $(dump_count) dumps, $(existing) of Julia are there, and PID $(proc_pid)'s comes next).  Having them print their task backtraces first, for at most $(timeout)s.")
         else
             println(stderr, "\n\nProcess still alive; dumping up to $(budget) of its descendants and having them print their task backtraces first, for at most $(timeout)s.")
         end
@@ -279,6 +282,17 @@ function dump_descendants(timeout)
         end
     catch err
         @warn "Unable to dump the descendants of PID $(proc_pid)" exception=err
+    end
+end
+
+# Make the dumps of other programs than Julia the newest of the folder, see JL_DUMP_COUNT
+function postpone_other_dumps()
+    try
+        for name in readdir(dump_folder)
+            endswith(name, ".dmp") && !is_julia(name) && touch(joinpath(dump_folder, name))
+        end
+    catch err
+        @warn "Unable to postpone the upload of the dumps of other programs" exception=err
     end
 end
 
@@ -334,6 +348,8 @@ timer_task = @async begin
             kill_proc_or_pgid(Base.SIGKILL)
             await_group_exit(kill_timeout)
         end
+
+        proc_created === nothing || postpone_other_dumps()
     end
 end
 

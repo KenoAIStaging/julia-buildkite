@@ -57,6 +57,24 @@ end
                                            root_created=10)
     end
 
+    @testset "the deepest Julia processes are dumped first" begin
+        # As when the `Profile` test hangs: the `Base.runtests` wrapper runs the test
+        # driver, which runs the workers
+        procs = [(1, 0, "julia.exe"), (2, 1, "julia.exe"), (3, 2, "julia.exe"),
+                 (4, 2, "julia.exe"), (5, 4, "git.exe"), (6, 2, "conhost.exe"),
+                 (7, 4, "julia.exe")]
+        created = Dict(1 => 10, 2 => 20, 3 => 40, 4 => 30, 5 => 50, 6 => 25, 7 => 60)
+        found = descendants(1, 10, procs, 100; open=pid -> (pid, created[pid]), close=identity)
+        @test [proc.pid => proc.depth for proc in found] == [2 => 1, 6 => 2, 4 => 2, 3 => 2, 5 => 3, 7 => 3]
+        @test [proc.pid for proc in dump_order(found)] == [7, 4, 3, 2, 5, 6]
+    end
+
+    @testset "dumps of Julia" begin
+        @test is_julia("julia.exe.1816.dmp")
+        @test is_julia("Julia-debug.exe")
+        @test !is_julia("NETSTAT.EXE.7876.dmp")
+    end
+
     @testset "the root is not its own child" begin
         @test select(1, [(1, 1, "driver"), (2, 1, "worker")], Dict(1 => 10, 2 => 20), 100) ==
               ([2], [])

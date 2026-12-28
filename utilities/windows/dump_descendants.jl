@@ -7,8 +7,8 @@
 # descendants into FOLDER first, named `<image>.<pid>.dmp` as libuv and WER name theirs,
 # and leaves them running.
 #
-# It writes at most BUDGET dumps: the driver's direct children (the workers) first, oldest
-# first, then their children, and so on (see descendants.jl).  It stops when less than
+# It writes at most BUDGET dumps: Julia processes first, the deepest (e.g. what a test
+# started, then the workers) before their parents (see descendants.jl).  It stops when less than
 # RESERVE_GIB GiB of disk space is free.  A dump is written to `<name>.<TOKEN>.partial`
 # and renamed when complete, unless a file of that name exists by then, so the caller can
 # delete what is left when it has to stop us.  Every failure is reported and skipped.
@@ -250,7 +250,7 @@ function main(root, root_created, folder, budget, reserve_gib, token)
     procs = list_descendants(root, root_created)
     try
         println("Dumping up to $(budget) of the $(length(procs)) descendants of PID $(root) to $(folder).")
-        for proc in procs
+        for proc in dump_order(procs)
             budget > 0 || break
             what = "$(proc.name) (PID $(proc.pid))"
             try
